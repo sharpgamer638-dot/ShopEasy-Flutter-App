@@ -1,36 +1,34 @@
-import 'dart:collection';
+import 'package:flutter/material.dart';
+import '../models/product.dart';
+import '../services/hive_service.dart';
 
-import 'package:flutter/foundation.dart';
-
-import '../database/hive_database.dart';
-
-/// Favourite product ids, persisted in Hive.
 class FavoritesProvider extends ChangeNotifier {
-  final HiveDatabase _db = HiveDatabase.instance;
-  final Set<int> _ids = {};
+  final Map<int, Product> _favorites = {};
 
-  UnmodifiableSetView<int> get ids => UnmodifiableSetView(_ids);
-  int get count => _ids.length;
-
-  bool isFavorite(int productId) => _ids.contains(productId);
-
-  void load() {
-    _ids
-      ..clear()
-      ..addAll(_db.loadFavorites());
-    notifyListeners();
+  FavoritesProvider() {
+    final box = HiveService.favorites;
+    for (final key in box.keys) {
+      try {
+        final map = Map<String, dynamic>.from(box.get(key) as Map);
+        final p = Product.fromMap(map);
+        _favorites[p.id] = p;
+      } catch (_) {}
+    }
   }
 
-  void toggle(int productId) {
-    if (!_ids.add(productId)) _ids.remove(productId);
-    notifyListeners();
-    _db.saveFavorites(_ids);
-  }
+  List<Product> get favorites => _favorites.values.toList();
+  int get count => _favorites.length;
 
-  void clear() {
-    if (_ids.isEmpty) return;
-    _ids.clear();
+  bool isFavorite(int id) => _favorites.containsKey(id);
+
+  void toggle(Product product) {
+    if (_favorites.containsKey(product.id)) {
+      _favorites.remove(product.id);
+      HiveService.favorites.delete(product.id);
+    } else {
+      _favorites[product.id] = product;
+      HiveService.favorites.put(product.id, product.toMap());
+    }
     notifyListeners();
-    _db.saveFavorites(_ids);
   }
 }
