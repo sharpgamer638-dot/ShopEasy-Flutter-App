@@ -1,49 +1,30 @@
-import 'dart:async';
-import 'dart:collection';
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-
-import '../database/hive_database.dart';
-import '../models/app_state.dart';
+import 'package:flutter/material.dart';
 import '../models/product.dart';
+import '../services/hive_service.dart';
+import '../services/product_api.dart';
 
-/// Loads products from the network, caches them in Hive, and falls back to the
-/// cache when offline.
-///
-/// Status meaning:
-///  - loading : first load, nothing to show yet
-///  - success : fresh data from the network
-///  - offline : network failed but cached products are being shown
-///  - error   : network failed AND there is no cache
-///
-/// Replace [apiUrl] if ShopEasy already uses another products API
-/// (then adjust Product.fromJson in models/product.dart to match its JSON).
+enum ProductStatus { loading, success, offline, error }
+
 class ProductProvider extends ChangeNotifier {
-  ProductProvider({http.Client? client}) : _client = client ?? http.Client();
-
-  static const String apiUrl = 'https://fakestoreapi.com/products';
-
-  final http.Client _client;
-  final HiveDatabase _db = HiveDatabase.instance;
-
-  ViewStatus _status = ViewStatus.initial;
   List<Product> _products = [];
-  String? _errorMessage;
-  bool _isRefreshing = false;
+  ProductStatus _status = ProductStatus.loading;
+  String _errorMessage = '';
+  String _searchQuery = '';
   bool _isFetching = false;
-  DateTime? _lastSynced;
-  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
-  ViewStatus get status => _status;
-  UnmodifiableListView<Product> get products => UnmodifiableListView(_products);
-  String? get errorMessage => _errorMessage;
-  bool get isOffline => _status == ViewStatus.offline;
-  bool get isRefreshing => _isRefreshing;
-  DateTime? get lastSynced => _lastSynced;
+  List<Product> get products => _products;
+  ProductStatus get status => _status;
+  String get errorMessage => _errorMessage;
+
+  List<Product> get filteredProducts {
+    if (_searchQuery.isEmpty) return _products;
+    final q = _searchQuery.toLowerCase();
+    return _products
+        .where((p) =>
+            p.title.toLowerCase().contains(q) ||
+            p.category.toLowerCase().contains(q))
+        .toList();
+  }
 
   Product? getById(int id) {
     for (final p in _products) {
@@ -52,88 +33,58 @@ class ProductProvider extends ChangeNotifier {
     return null;
   }
 
-  List<Product> byIds(Set<int> ids) =>
-      _products.where((p) => ids.contains(p.id)).toList();
-
-  /// Shows cached products immediately, then refreshes from the network.
-  Future<void> init() async {
-    final cached = _db.getCachedProducts();
-    if (cached.isNotEmpty) {
-      _products = cached;
-      _lastSynced = _db.lastSync;
-      _status = ViewStatus.success;
-      notifyListeners();
-    }
-
-    _connectivitySub =
-        Connectivity().onConnectivityChanged.listen((results) {
-      final online = results.any((r) => r != ConnectivityResult.none);
-      if (online) {
-        // Internet came back: refresh automatically.
-        if (_status == ViewStatus.offline || _status == ViewStatus.error) {
-          fetchProducts();
-        }
-      } else if (_products.isNotEmpty && _status != ViewStatus.offline) {
-        _status = ViewStatus.offline;
-        notifyListeners();
-      }
-    });
-
-    await fetchProducts();
+  void setSearch(String query) {
+    _searchQuery = query;
+    notifyListeners();
   }
 
-  Future<void> fetchProducts() async {
+  Future<void> loadProducts() async {
     if (_isFetching) return;
     _isFetching = true;
+    _errorMessage = '';
 
-    if (_products.isEmpty) {
-      _status = ViewStatus.loading;
+    // Show cached products immediately if we have them.
+    final cached = _readCache();
+    if (cached.isNotEmpty) {
+      _products = cached;
+      _status = ProductStatus.success;
     } else {
-      _isRefreshing = true;
+      _status = ProductStatus.loading;
     }
-    _errorMessage = null;
     notifyListeners();
 
     try {
-      final response = await _client
-          .get(Uri.parse(apiUrl))
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200) {
-        throw HttpException('Server error (${response.statusCode})');
-      }
-      final decoded = jsonDecode(response.body) as List<dynamic>;
-      final fresh = decoded
-          .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
-
-      await _db.cacheProducts(fresh);
+      final fresh = await ProductApi.fetchProducts();
       _products = fresh;
-      _lastSynced = DateTime.now();
-      _status = ViewStatus.success;
+      await _saveCache(fresh);
+      _status = ProductStatus.success;
     } catch (e) {
-      final noInternet = e is SocketException ||
-          e is TimeoutException ||
-          e is http.ClientException;
-      if (_products.isNotEmpty) {
-        // Offline but we have cached data to show.
-        _status = ViewStatus.offline;
+      if (cached.isNotEmpty) {
+        _products = cached;
+        _status = ProductStatus.offline;
       } else {
-        _status = ViewStatus.error;
-        _errorMessage = noInternet
-            ? 'No internet connection and no saved products yet.'
-            : 'Something went wrong. Please try again.';
+        _status = ProductStatus.error;
+        _errorMessage = 'No internet and no saved products yet.';
       }
     } finally {
       _isFetching = false;
-      _isRefreshing = false;
-      notifyListeners();
     }
+    notifyListeners();
   }
 
-  @override
-  void dispose() {
-    _connectivitySub?.cancel();
-    _client.close();
-    super.dispose();
+  Future<void> _saveCache(List<Product> list) async {
+    final box = HiveService.products;
+    await box.clear();
+    await box.putAll({for (final p in list) p.id: p.toMap()});
+  }
+
+  List<Product> _readCache() {
+    try {
+      return HiveService.products.values
+          .map((v) => Product.fromMap(Map<String, dynamic>.from(v as Map)))
+          .toList();
+    } catch (_) {
+      return [];
+    }
   }
 }
