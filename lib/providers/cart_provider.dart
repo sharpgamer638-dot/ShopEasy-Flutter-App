@@ -1,76 +1,79 @@
-import 'dart:collection';
-
-import 'package:flutter/foundation.dart';
-
-import '../database/hive_database.dart';
-import '../models/app_state.dart';
+import 'package:flutter/material.dart';
+import '../models/cart_item.dart';
 import '../models/product.dart';
+import '../services/hive_service.dart';
 
-/// Cart items, persisted in Hive so the cart survives app restarts.
 class CartProvider extends ChangeNotifier {
-  final HiveDatabase _db = HiveDatabase.instance;
   final Map<int, CartItem> _items = {};
 
-  UnmodifiableListView<CartItem> get items =>
-      UnmodifiableListView(_items.values);
+  CartProvider() {
+    final box = HiveService.cart;
+    for (final key in box.keys) {
+      try {
+        final map = Map<String, dynamic>.from(box.get(key) as Map);
+        final item = CartItem.fromMap(map);
+        _items[item.product.id] = item;
+      } catch (_) {}
+    }
+  }
 
-  /// Number of different products in the cart.
-  int get lineCount => _items.length;
+  List<CartItem> get items => _items.values.toList();
 
-  /// Total number of units (use this for the cart badge).
-  int get totalQuantity =>
+  int get itemCount =>
       _items.values.fold(0, (sum, item) => sum + item.quantity);
 
   double get totalPrice =>
       _items.values.fold(0.0, (sum, item) => sum + item.subtotal);
 
-  bool get isEmpty => _items.isEmpty;
+  bool isInCart(int id) => _items.containsKey(id);
 
-  bool isInCart(int productId) => _items.containsKey(productId);
-
-  int quantityOf(int productId) => _items[productId]?.quantity ?? 0;
-
-  void load() {
-    _items
-      ..clear()
-      ..addEntries(
-          _db.loadCart().map((item) => MapEntry(item.product.id, item)));
-    notifyListeners();
-  }
+  int quantityOf(int id) => _items[id]?.quantity ?? 0;
 
   void add(Product product) {
-    final existing = _items[product.id];
-    if (existing != null) {
-      existing.quantity++;
+    if (_items.containsKey(product.id)) {
+      _items[product.id]!.quantity++;
     } else {
       _items[product.id] = CartItem(product: product);
     }
-    _commit();
+    _save(product.id);
+    notifyListeners();
   }
 
-  void decrement(int productId) {
-    final existing = _items[productId];
-    if (existing == null) return;
-    if (existing.quantity > 1) {
-      existing.quantity--;
+  void increase(int id) {
+    final item = _items[id];
+    if (item == null) return;
+    item.quantity++;
+    _save(id);
+    notifyListeners();
+  }
+
+  void decrease(int id) {
+    final item = _items[id];
+    if (item == null) return;
+    if (item.quantity > 1) {
+      item.quantity--;
+      _save(id);
     } else {
-      _items.remove(productId);
+      _items.remove(id);
+      HiveService.cart.delete(id);
     }
-    _commit();
+    notifyListeners();
   }
 
-  void remove(int productId) {
-    if (_items.remove(productId) != null) _commit();
+  void remove(int id) {
+    _items.remove(id);
+    HiveService.cart.delete(id);
+    notifyListeners();
   }
 
   void clear() {
-    if (_items.isEmpty) return;
     _items.clear();
-    _commit();
+    HiveService.cart.clear();
+    notifyListeners();
   }
 
-  void _commit() {
-    notifyListeners();
-    _db.saveCart(_items.values.toList());
+  void _save(int id) {
+    final item = _items[id];
+    if (item != null) HiveService.cart.put(id, item.toMap());
   }
 }
