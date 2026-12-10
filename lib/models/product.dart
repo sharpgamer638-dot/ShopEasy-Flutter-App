@@ -1,7 +1,3 @@
-import 'package:hive/hive.dart';
-
-/// Product model. Stored in Hive using the hand-written [ProductAdapter]
-/// below, so no build_runner / code generation is needed (phone-friendly).
 class Product {
   final int id;
   final String title;
@@ -23,74 +19,47 @@ class Product {
     this.ratingCount = 0,
   });
 
-  /// Works with the FakeStore API format:
-  /// { id, title, price, description, category, image, rating: {rate, count} }
-  factory Product.fromJson(Map<String, dynamic> json) {
-    final ratingJson = json['rating'];
+  factory Product.fromMap(Map<String, dynamic> map) {
     double rate = 0;
-    int count = 0;
-    if (ratingJson is Map) {
-      rate = (ratingJson['rate'] as num?)?.toDouble() ?? 0;
-      count = (ratingJson['count'] as num?)?.toInt() ?? 0;
+    int count = (map['ratingCount'] as num?)?.toInt() ?? 0;
+    final r = map['rating'];
+    if (r is Map) {
+      rate = (r['rate'] as num?)?.toDouble() ?? 0;
+      count = (r['count'] as num?)?.toInt() ?? count;
+    } else if (r is num) {
+      rate = r.toDouble();
     }
     return Product(
-      id: (json['id'] as num).toInt(),
-      title: (json['title'] ?? '').toString(),
-      price: (json['price'] as num?)?.toDouble() ?? 0,
-      description: (json['description'] ?? '').toString(),
-      category: (json['category'] ?? '').toString(),
-      image: (json['image'] ?? '').toString(),
+      id: (map['id'] as num).toInt(),
+      title: (map['title'] ?? '').toString(),
+      price: (map['price'] as num?)?.toDouble() ?? 0,
+      description: (map['description'] ?? '').toString(),
+      category: (map['category'] ?? '').toString(),
+      image: (map['image'] ?? '').toString(),
       rating: rate,
       ratingCount: count,
     );
   }
 
-  Map<String, dynamic> toJson() => {
+  factory Product.fromJson(Map<String, dynamic> json) =>
+      Product.fromMap(json);
+
+  Map<String, dynamic> toMap() => {
         'id': id,
         'title': title,
         'price': price,
         'description': description,
         'category': category,
         'image': image,
-        'rating': {'rate': rating, 'count': ratingCount},
+        'rating': rating,
+        'ratingCount': ratingCount,
       };
+
+  Map<String, dynamic> toJson() => toMap();
 
   @override
   bool operator ==(Object other) => other is Product && other.id == id;
 
   @override
   int get hashCode => id.hashCode;
-}
-
-/// Hive adapter for [Product] (typeId 0).
-class ProductAdapter extends TypeAdapter<Product> {
-  @override
-  final int typeId = 0;
-
-  @override
-  Product read(BinaryReader reader) {
-    return Product(
-      id: reader.readInt(),
-      title: reader.readString(),
-      price: reader.readDouble(),
-      description: reader.readString(),
-      category: reader.readString(),
-      image: reader.readString(),
-      rating: reader.readDouble(),
-      ratingCount: reader.readInt(),
-    );
-  }
-
-  @override
-  void write(BinaryWriter writer, Product obj) {
-    writer
-      ..writeInt(obj.id)
-      ..writeString(obj.title)
-      ..writeDouble(obj.price)
-      ..writeString(obj.description)
-      ..writeString(obj.category)
-      ..writeString(obj.image)
-      ..writeDouble(obj.rating)
-      ..writeInt(obj.ratingCount);
-  }
 }
