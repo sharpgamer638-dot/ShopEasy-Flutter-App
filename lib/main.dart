@@ -58,7 +58,6 @@ class ShopEasyApp extends StatelessWidget {
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
 
       // TODO: replace this with your existing home or routes, e.g.
-      // home: const OnboardingScreen(),
       home: OnboardingScreen(),(
         body: Center(child: Text('Replace with your screen')),
       ),
