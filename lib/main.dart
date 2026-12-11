@@ -6,10 +6,9 @@ import 'providers/cart_provider.dart';
 import 'providers/favorites_provider.dart';
 import 'providers/preferences_provider.dart';
 import 'providers/product_provider.dart';
+import 'screens/main_shell.dart';
+import 'screens/onboarding_screen.dart';
 import 'services/hive_service.dart';
-
-// TODO: add your existing screen imports here, for example:
-// import 'screens/onboarding_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,11 +55,19 @@ class ShopEasyApp extends StatelessWidget {
         brightness: Brightness.dark,
       ),
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-
-      // TODO: replace this with your existing home or routes, e.g.
-      home: OnboardingScreen(),(
-        body: Center(child: Text('Replace with your screen')),
-      ),
+      home: const AuthGate(),
     );
+  }
+}
+
+/// Shows Onboarding when logged out, the main app when logged in.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final isLoggedIn =
+        context.select<AuthProvider, bool>((a) => a.isLoggedIn);
+    return isLoggedIn ? const MainShell() : const OnboardingScreen();
   }
 }
